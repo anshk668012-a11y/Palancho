@@ -1,0 +1,101 @@
+import React, { useState, useEffect } from 'react';
+import axios from 'axios';
+import { io } from 'socket.io-client';
+
+// Connect to backend socket
+const socket = io('http://localhost:5000');
+
+export default function ProjectBoard({ projectId, currentUser }) {
+  const [tasks, setTasks] = useState([]);
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+
+  useEffect(() => {
+    // 1. Fetch initial tasks via REST
+    axios.get(http://localhost:5000/api/projects/${projectId}/tasks)
+      .then(res => setTasks(res.data));
+
+    // 2. Join the WebSocket room for this specific project
+    socket.emit('joinProject', projectId);
+
+    // 3. Listen for real-time updates (creations, edits, status changes)
+    socket.on('taskUpdated', (updatedTask) => {
+      setTasks((prevTasks) => {
+        // If task exists, update it. If not, add it.
+        const exists = prevTasks.find(t => t._id === updatedTask._id);
+        if (exists) {
+          return prevTasks.map(t => t._id === updatedTask._id ? updatedTask : t);
+        }
+        return [...prevTasks, updatedTask];
+      });
+    });
+
+    return () => {
+      socket.off('taskUpdated'); // Cleanup listener on unmount
+    };
+  }, [projectId]);
+
+  const handleCreateTask = (e) => {
+    e.preventDefault();
+    // Emit creation event via WebSocket
+    socket.emit('createTask', {
+      title: newTaskTitle,
+      projectId: projectId,
+      assignedTo: currentUser.id
+    });
+    setNewTaskTitle('');
+  };
+
+  const handleStatusChange = (taskId, newStatus) => {
+    // Emit status change via WebSocket
+    socket.emit('updateTaskStatus', {
+      taskId,
+      newStatus,
+      projectId
+    });
+  };
+
+  // Helper to filter tasks by columns
+  const getTasksByStatus = (status) => tasks.filter(t => t.status === status);
+
+  return (
+    <div style={{ padding: '20px', fontFamily: 'sans-serif' }}>
+      <h2>Project Board</h2>
+      
+      <form onSubmit={handleCreateTask} style={{ marginBottom: '20px' }}>
+        <input 
+          value={newTaskTitle} 
+          onChange={(e) => setNewTaskTitle(e.target.value)} 
+          placeholder="New Task Title" 
+          required 
+        />
+        <button type="submit">Add Task</button>
+      </form>
+
+      <div style={{ display: 'flex', gap: '20px' }}>
+        {['Todo', 'In Progress', 'Done'].map(status => (
+          <div key={status} style={{ flex: 1, background: '#f4f5f7', padding: '10px', borderRadius: '5px' }}>
+            <h3>{status}</h3>
+            {getTasksByStatus(status).map(task => (
+              <div key={task._id} style={{ background: 'white', margin: '10px 0', padding: '10px', borderRadius: '3px', boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }}>
+                <strong>{task.title}</strong>
+                <p style={{ fontSize: '12px', color: '#555' }}>
+                  Assignee: {task.assignedTo?.username || 'Unassigned'}
+                </p>
+                
+                {/* Status Switcher */}
+                <select 
+                  value={task.status} 
+                  onChange={(e) => handleStatusChange(task._id, e.target.value)}
+                >
+                  <option value="Todo">Todo</option>
+                  <option value="In Progress">In Progress</option>
+                  <option value="Done">Done</option>
+                </select>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
